@@ -1,17 +1,18 @@
-# Prebuilt binaries — Kotia Cash v2.4 (audit 2026-08-22)
+# Prebuilt binaries — Kotia Cash v2.4 (UI update 2026-12-01)
 
 All packages include the CoinJoin audit fixes (RPC deadlock, data races,
-dust outputs, fee estimation, splitter).
+dust outputs, fee estimation, splitter) plus the 2026-12-01 UI update
+(splash logo fix, overview staking card, CoinJoin/TX management improvements).
 
 | System | File | SHA256 |
 |---|---|---|
-| windows | `kotia-windows-coinjoin.zip` | `e1955ab8e272619ade60c80deba2c6007cf0d64518621fd83f4fc9d04034d184` |
-| linux | `kotia-linux-portable.tar.gz` | `a6e27da8762a999bf86af2797b02eaac9a217803402dcc3dd8689a889ff1afb8` |
-| linux | `kotia-wallet-coinjoin-v24.AppImage` | `3d3ebc78e78bb293cf13f187c4840b16e68c8def895f87bc49ea0e647264dbf3` |
-| linux | `kotia-qt-linux-v24.tar.gz` | `fb7db7c1bbb4e01ed83d34cdabcc861ca5be320bfc733d10d4749a9eafb48b49` |
-| linux | `kotia-daemon-linux-v24.tar.gz` | `9f04a33fc5ed1bd489ff3e2fbcc0fecc456844fa1fd4d0480f9faa1485ed1121` |
-| macos | `kotia-wallet-macos-x86_64.tar.gz` | `3b6e712c7c4c4f3a7d75cf90c292bb1eb358e4df7ada86b18e7871da481edf74` |
-| macos | `kotia-wallet-macos-arm64.tar.gz` | `5779a81a9ffdbabec311d734cbb5d7546a840549c085cd55d26a45de72f71e1b` |
+| windows | `kotia-windows-coinjoin.zip` | `c6d008f068f497012701601449f1af29eafb9e76aa866a316258cb9b26f4722e` |
+| linux | `kotia-linux-portable.tar.gz` | `fb9c37438b6f6b5614144741d5e11fcabd1ef45ac6fa4c83d57d96b05759e412` |
+| linux | `kotia-wallet-coinjoin-v24.AppImage` | `34fc7124c1c939fa2bdc6c64d08a9e2b9505df0a39da1fcfa5a5bef313d3c27e` |
+| linux | `kotia-qt-linux-v24.tar.gz` | `e84d67f30ebfe4d5a57306278dd8e678f7c2da6ef776bdc55b2c8dac7532d148` |
+| linux | `kotia-daemon-linux-v24.tar.gz` | `b399f8f19709248dc58e237d50ba5b84228fbf645f9a043146aa0ff9e82fa9b4` |
+| macos | `kotia-wallet-macos-x86_64.tar.gz` | `dd424cab5cb0c338ea5e3e9be72a57741a62319c75e7c9ad9e30f0dd8047034b` |
+| macos | `kotia-wallet-macos-arm64.tar.gz` | `6cff1e1a93b0c49b06ab5cf280e82f0cd1241c7e6478e39221aaac6343832c08` |
 
 ## Contents
 

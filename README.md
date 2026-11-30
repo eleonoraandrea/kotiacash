@@ -56,8 +56,8 @@ per-denomination progress, live status, stop button). **RPC**:
 ## Prebuilt binaries (`releases/` folder)
 
 All binaries in `releases/` are built from this source tree and include
-the August 2026 audit fixes (see the [changelog](#technical-changelog)
-below).
+the August 2026 audit fixes and the 2026-12-01 UI update (splash, staking
+overview, CoinJoin/TX management, Italian translations).
 
 | File | System | Contents |
 |---|---|---|

@@ -115,7 +115,7 @@ SplashScreen::SplashScreen(Qt::WindowFlags f, const NetworkStyle *networkStyle) 
         badgeFont.setWeight(QFont::Bold);
         pixPaint.setFont(badgeFont);
         QFontMetrics bfm(badgeFont);
-        int bw = bfm.horizontalAdvance(titleAddText) + 18;
+        int bw = bfm.width(titleAddText) + 18;
         QRect badge(textRight - bw, 24, bw, 24);
         pixPaint.setPen(Qt::NoPen);
         pixPaint.setBrush(QColor(0, 212, 255, 35));
