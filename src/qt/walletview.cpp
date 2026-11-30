@@ -94,6 +94,11 @@ void WalletView::setBitcoinGUI(BitcoinGUI *gui)
         // Clicking on a transaction on the overview page simply sends you to transaction history page
         connect(overviewPage, SIGNAL(transactionClicked(QModelIndex)), gui, SLOT(gotoHistoryPage()));
 
+        // Quick actions on the overview page
+        connect(overviewPage, SIGNAL(sendCoinsClicked()), gui, SLOT(gotoSendCoinsPageFromOverview()));
+        connect(overviewPage, SIGNAL(receiveCoinsClicked()), gui, SLOT(gotoReceiveCoinsPage()));
+        connect(overviewPage, SIGNAL(historyClicked()), gui, SLOT(gotoHistoryPage()));
+
         // Receive and report messages
         connect(this, SIGNAL(message(QString,QString,unsigned int)), gui, SLOT(message(QString,QString,unsigned int)));
 

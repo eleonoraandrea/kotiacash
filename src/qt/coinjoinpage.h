@@ -46,6 +46,7 @@ private Q_SLOTS:
     void on_mixMaxButton_clicked();
     void on_enableCoinJoinCheckbox_toggled(bool checked);
     void on_enableStakingCheckbox_toggled(bool checked);
+    void onStakingStatusChanged(bool enabled);
     void on_roundsSpinBox_valueChanged(int value);
     void on_denominationComboBox_currentIndexChanged(int index);
     void updateStatus();
@@ -71,6 +72,7 @@ private:
 
     void updateProgressBars();
     void updateDenominations();
+    void setMixingUiState(bool mixing);
 };
 
 #endif // BITCOIN_QT_COINJOINPAGE_H

@@ -16,13 +16,14 @@ class TxViewDelegate;
 class PlatformStyle;
 class WalletModel;
 
+QT_BEGIN_NAMESPACE
+class QModelIndex;
+class QTimer;
+QT_END_NAMESPACE
+
 namespace Ui {
     class OverviewPage;
 }
-
-QT_BEGIN_NAMESPACE
-class QModelIndex;
-QT_END_NAMESPACE
 
 /** Overview ("home") page widget */
 class OverviewPage : public QWidget
@@ -44,6 +45,9 @@ public Q_SLOTS:
 Q_SIGNALS:
     void transactionClicked(const QModelIndex &index);
     void outOfSyncWarningClicked();
+    void sendCoinsClicked();
+    void receiveCoinsClicked();
+    void historyClicked();
 
 private:
     Ui::OverviewPage *ui;
@@ -60,6 +64,8 @@ private:
 
     TxViewDelegate *txdelegate;
     std::unique_ptr<TransactionFilterProxy> filter;
+    QTimer *stakingTimer;
+    bool updatingStakingButton;
 
 private Q_SLOTS:
     void updateDisplayUnit();
@@ -67,6 +73,10 @@ private Q_SLOTS:
     void updateAlerts(const QString &warnings);
     void updateWatchOnlyLabels(bool showWatchOnly);
     void handleOutOfSyncWarningClicks();
+    void toggleStaking(bool checked);
+    void updateStakingControls(bool enabled);
+    void updateActivityPlaceholder();
+    void updateStakingStatus();
 };
 
 #endif // BITCOIN_QT_OVERVIEWPAGE_H

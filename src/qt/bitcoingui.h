@@ -210,6 +210,8 @@ private Q_SLOTS:
     void gotoReceiveCoinsPage();
     /** Switch to send coins page */
     void gotoSendCoinsPage(QString addr = "");
+    /** Switch to send coins page from the overview shortcut */
+    void gotoSendCoinsPageFromOverview();
     /** Switch to CoinJoin page */
     void gotoCoinJoinPage();
 

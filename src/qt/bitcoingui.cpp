@@ -769,6 +769,11 @@ void BitcoinGUI::gotoSendCoinsPage(QString addr)
     if (walletFrame) walletFrame->gotoSendCoinsPage(addr);
 }
 
+void BitcoinGUI::gotoSendCoinsPageFromOverview()
+{
+    gotoSendCoinsPage(QString());
+}
+
 void BitcoinGUI::gotoCoinJoinPage()
 {
     coinJoinAction->setChecked(true);

@@ -5,7 +5,9 @@
 #include "overviewpage.h"
 #include "ui_overviewpage.h"
 
+#include "askpassphrasedialog.h"
 #include "bitcoinunits.h"
+#include "chainparams.h"
 #include "clientmodel.h"
 #include "guiconstants.h"
 #include "guiutil.h"
@@ -17,9 +19,12 @@
 
 #include <QAbstractItemDelegate>
 #include <QPainter>
+#include <QSettings>
+#include <QTimer>
 
 #define DECORATION_SIZE 54
 #define NUM_ITEMS 5
+#define STAKING_REFRESH_MS 5000
 
 class TxViewDelegate : public QAbstractItemDelegate
 {
@@ -121,28 +126,47 @@ OverviewPage::OverviewPage(const PlatformStyle *platformStyle, QWidget *parent) 
     currentWatchUnconfBalance(-1),
     currentWatchImmatureBalance(-1),
     currentWatchOnlyStake(-1),
-    txdelegate(new TxViewDelegate(platformStyle, this))
+    txdelegate(new TxViewDelegate(platformStyle, this)),
+    stakingTimer(0),
+    updatingStakingButton(false)
 {
     ui->setupUi(this);
+
+    // The visual styling lives in overviewpage.ui so that the designer preview
+    // matches what users actually see.
+    ui->topLayout->setContentsMargins(12, 12, 12, 12);
+    ui->topLayout->setSpacing(12);
+    ui->balanceLayout->setContentsMargins(18, 16, 18, 16);
+    ui->activityLayout->setContentsMargins(18, 16, 18, 16);
 
     // use a SingleColorIcon for the "out of sync warning" icon
     QIcon icon = platformStyle->SingleColorIcon(":/icons/warning");
     icon.addPixmap(icon.pixmap(QSize(64,64), QIcon::Normal), QIcon::Disabled); // also set the disabled icon because we are using a disabled QPushButton to work around missing HiDPI support of QLabel (https://bugreports.qt.io/browse/QTBUG-42503)
-    ui->labelTransactionsStatus->setIcon(icon);
-    ui->labelWalletStatus->setIcon(icon);
+    ui->syncWarning->setIcon(icon);
 
     // Recent transactions
     ui->listTransactions->setItemDelegate(txdelegate);
     ui->listTransactions->setIconSize(QSize(DECORATION_SIZE, DECORATION_SIZE));
     ui->listTransactions->setMinimumHeight(NUM_ITEMS * (DECORATION_SIZE + 2));
     ui->listTransactions->setAttribute(Qt::WA_MacShowFocusRect, false);
+    ui->emptyActivity->setVisible(true);
 
     connect(ui->listTransactions, SIGNAL(clicked(QModelIndex)), this, SLOT(handleTransactionClicked(QModelIndex)));
+    connect(ui->syncWarning, SIGNAL(clicked()), this, SLOT(handleOutOfSyncWarningClicks()));
+    connect(ui->sendButton, SIGNAL(clicked()), this, SIGNAL(sendCoinsClicked()));
+    connect(ui->receiveButton, SIGNAL(clicked()), this, SIGNAL(receiveCoinsClicked()));
+    connect(ui->historyButton, SIGNAL(clicked()), this, SIGNAL(historyClicked()));
+    connect(ui->stakingButton, SIGNAL(toggled(bool)), this, SLOT(toggleStaking(bool)));
+
+    // Refresh the staking status independently of balance changes, as the
+    // search interval is updated by the staking thread.
+    stakingTimer = new QTimer(this);
+    connect(stakingTimer, SIGNAL(timeout()), this, SLOT(updateStakingStatus()));
+    stakingTimer->start(STAKING_REFRESH_MS);
 
     // start with displaying the "out of sync" warnings
     showOutOfSyncWarning(true);
-    connect(ui->labelWalletStatus, SIGNAL(clicked()), this, SLOT(handleOutOfSyncWarningClicks()));
-    connect(ui->labelTransactionsStatus, SIGNAL(clicked()), this, SLOT(handleOutOfSyncWarningClicks()));
+    updateStakingStatus();
 }
 
 void OverviewPage::handleTransactionClicked(const QModelIndex &index)
@@ -242,8 +266,14 @@ void OverviewPage::setWalletModel(WalletModel *model)
         filter->setShowInactive(false);
         filter->sort(TransactionTableModel::Date, Qt::DescendingOrder);
 
+        connect(filter.get(), SIGNAL(rowsInserted(QModelIndex,int,int)), this, SLOT(updateActivityPlaceholder()));
+        connect(filter.get(), SIGNAL(rowsRemoved(QModelIndex,int,int)), this, SLOT(updateActivityPlaceholder()));
+        connect(filter.get(), SIGNAL(modelReset()), this, SLOT(updateActivityPlaceholder()));
+        connect(filter.get(), SIGNAL(layoutChanged()), this, SLOT(updateActivityPlaceholder()));
+
         ui->listTransactions->setModel(filter.get());
         ui->listTransactions->setModelColumn(TransactionTableModel::ToAddress);
+        updateActivityPlaceholder();
 
         // Keep up to date with wallet
         setBalance(model->getBalance(), model->getUnconfirmedBalance(), model->getImmatureBalance(), model->getStake(),
@@ -254,6 +284,21 @@ void OverviewPage::setWalletModel(WalletModel *model)
 
         updateWatchOnlyLabels(model->haveWatchOnly());
         connect(model, SIGNAL(notifyWatchonlyChanged(bool)), this, SLOT(updateWatchOnlyLabels(bool)));
+
+        connect(model, SIGNAL(stakingStatusChanged(bool)), this, SLOT(updateStakingControls(bool)));
+
+        // Restore the user's staking preference, but never override an explicit
+        // -staking=0 on the command line.
+        if (model->isStakingAllowed())
+        {
+            QSettings settings;
+            if (settings.contains("fStakingEnabled"))
+            {
+                model->setStakingEnabled(settings.value("fStakingEnabled", false).toBool());
+            }
+        }
+
+        updateStakingStatus();
     }
 
     // update the display unit, to not use the default ("BTC")
@@ -283,6 +328,152 @@ void OverviewPage::updateAlerts(const QString &warnings)
 
 void OverviewPage::showOutOfSyncWarning(bool fShow)
 {
-    ui->labelWalletStatus->setVisible(fShow);
-    ui->labelTransactionsStatus->setVisible(fShow);
+    ui->syncWarning->setVisible(fShow);
+}
+
+void OverviewPage::updateActivityPlaceholder()
+{
+    bool empty = !filter || filter->rowCount() == 0;
+    ui->emptyActivity->setVisible(empty);
+}
+
+void OverviewPage::updateStakingControls(bool enabled)
+{
+    Q_UNUSED(enabled);
+    updateStakingStatus();
+}
+
+void OverviewPage::toggleStaking(bool checked)
+{
+    if (updatingStakingButton)
+        return;
+
+    if (!walletModel)
+    {
+        updatingStakingButton = true;
+        ui->stakingButton->setChecked(false);
+        updatingStakingButton = false;
+        return;
+    }
+
+    // Enabling staking requires the private keys, so ask for the passphrase
+    // and unlock for staking only when the wallet is encrypted and locked.
+    if (checked && walletModel->getEncryptionStatus() == WalletModel::Locked)
+    {
+        AskPassphraseDialog dlg(AskPassphraseDialog::UnlockStaking, this);
+        dlg.setModel(walletModel);
+        if (dlg.exec() != QDialog::Accepted || walletModel->getEncryptionStatus() == WalletModel::Locked)
+        {
+            updatingStakingButton = true;
+            ui->stakingButton->setChecked(false);
+            updatingStakingButton = false;
+            updateStakingStatus();
+            return;
+        }
+    }
+
+    walletModel->setStakingEnabled(checked);
+    if (walletModel->isStakingEnabled() != checked)
+    {
+        // Refused (for example because of -staking=0): reflect the real state.
+        updateStakingStatus();
+        return;
+    }
+
+    QSettings settings;
+    settings.setValue("fStakingEnabled", checked);
+    updateStakingStatus();
+}
+
+void OverviewPage::updateStakingStatus()
+{
+    if (!walletModel)
+        return;
+
+    const bool allowed = walletModel->isStakingAllowed();
+    const bool enabled = allowed && walletModel->isStakingEnabled();
+    const bool active = walletModel->isStakingActive();
+    const bool locked = walletModel->getEncryptionStatus() == WalletModel::Locked;
+    const uint64_t weight = walletModel->getStakeWeight();
+    const uint64_t netWeight = walletModel->getNetworkStakeWeight();
+    const int64_t interval = walletModel->getStakingSearchInterval();
+
+    updatingStakingButton = true;
+    ui->stakingButton->setChecked(enabled);
+    updatingStakingButton = false;
+
+    if (!allowed)
+    {
+        ui->stakingButton->setEnabled(false);
+        ui->stakingButton->setText(tr("Staking unavailable"));
+        ui->stakingButton->setToolTip(tr("Staking was disabled at startup with the -staking=0 option."));
+        ui->stakingStatusLabel->setText(tr("Staking is disabled by the -staking=0 startup option."));
+        ui->stakingDetailLabel->setText(QString());
+        return;
+    }
+
+    ui->stakingButton->setEnabled(true);
+    ui->stakingButton->setText(enabled ? tr("Stop staking") : tr("Enable staking"));
+    ui->stakingButton->setToolTip(enabled
+        ? tr("Staking is enabled. Click to stop generating proof-of-stake blocks.")
+        : tr("Turn proof-of-stake block generation on or off."));
+
+    if (!enabled)
+    {
+        ui->stakingStatusLabel->setText(tr("Staking is disabled. Enable it to start earning rewards."));
+    }
+    else if (locked)
+    {
+        ui->stakingStatusLabel->setText(tr("Staking is enabled but the wallet is locked. Unlock it to start staking."));
+    }
+    else if (active)
+    {
+        ui->stakingStatusLabel->setText(tr("Staking is active. Your wallet is looking for a proof-of-stake block."));
+    }
+    else if (weight == 0)
+    {
+        ui->stakingStatusLabel->setText(tr("Staking is enabled, but there are no mature coins available."));
+    }
+    else if (interval == 0 && clientModel && clientModel->getNumConnections() == 0)
+    {
+        ui->stakingStatusLabel->setText(tr("Staking is enabled and waiting for peers."));
+    }
+    else if (interval == 0)
+    {
+        ui->stakingStatusLabel->setText(tr("Staking is enabled and waiting for the next search round."));
+    }
+    else
+    {
+        ui->stakingStatusLabel->setText(tr("Staking is enabled and searching for a block."));
+    }
+
+    QString detail;
+    if (weight > 0)
+    {
+        detail = tr("Your weight: %1").arg(QString::number((double)weight / COIN, 'f', 2));
+        if (netWeight > 0)
+            detail += tr(" | Network weight: %1").arg(QString::number((double)netWeight / COIN, 'f', 2));
+    }
+    else
+    {
+        detail = tr("Your weight: 0");
+    }
+
+    if (enabled && active && weight > 0 && netWeight > 0)
+    {
+        const int64_t targetSpacing = Params().GetConsensus().nTargetSpacing;
+        const uint64_t expectedSeconds = (uint64_t)targetSpacing * netWeight / weight;
+        QString timeText;
+        if (expectedSeconds < 60)
+            timeText = tr("%1 seconds").arg(expectedSeconds);
+        else if (expectedSeconds < 3600)
+            timeText = tr("%1 minutes").arg(expectedSeconds / 60);
+        else if (expectedSeconds < 86400)
+            timeText = tr("%1 hours").arg(expectedSeconds / 3600);
+        else
+            timeText = tr("%1 days").arg(expectedSeconds / 86400);
+        detail += tr(" | Expected reward: ~%1").arg(timeText);
+    }
+
+    ui->stakingDetailLabel->setText(detail);
 }

@@ -19,6 +19,7 @@
 
 #include "ui_interface.h"
 
+#include <QAction>
 #include <QComboBox>
 #include <QDateTimeEdit>
 #include <QDesktopServices>
@@ -29,6 +30,7 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QPoint>
+#include <QPushButton>
 #include <QScrollBar>
 #include <QSignalMapper>
 #include <QTableView>
@@ -95,7 +97,7 @@ TransactionView::TransactionView(const PlatformStyle *platformStyle, QWidget *pa
 
     addressWidget = new QLineEdit(this);
 #if QT_VERSION >= 0x040700
-    addressWidget->setPlaceholderText(tr("Enter address or label to search"));
+    addressWidget->setPlaceholderText(tr("Enter address, label or transaction ID to search"));
 #endif
     hlayout->addWidget(addressWidget);
 
@@ -110,6 +112,16 @@ TransactionView::TransactionView(const PlatformStyle *platformStyle, QWidget *pa
     }
     amountWidget->setValidator(new QDoubleValidator(0, 1e20, 8, this));
     hlayout->addWidget(amountWidget);
+
+    QPushButton *clearFiltersButton = new QPushButton(tr("Clear"), this);
+    clearFiltersButton->setToolTip(tr("Clear all transaction filters"));
+    clearFiltersButton->setAutoDefault(false);
+    hlayout->addWidget(clearFiltersButton);
+
+    transactionCountLabel = new QLabel(this);
+    transactionCountLabel->setObjectName("transactionCountLabel");
+    transactionCountLabel->setStyleSheet("QLabel { color: #5f7f7a; padding-left: 8px; }");
+    hlayout->addWidget(transactionCountLabel);
 
     QVBoxLayout *vlayout = new QVBoxLayout(this);
     vlayout->setContentsMargins(0,0,0,0);
@@ -139,12 +151,15 @@ TransactionView::TransactionView(const PlatformStyle *platformStyle, QWidget *pa
     // Actions
     abandonAction = new QAction(tr("Abandon transaction"), this);
     QAction *copyAddressAction = new QAction(tr("Copy address"), this);
+    copyAddressAction->setObjectName("copyAddressAction");
     QAction *copyLabelAction = new QAction(tr("Copy label"), this);
+    copyLabelAction->setObjectName("copyLabelAction");
     QAction *copyAmountAction = new QAction(tr("Copy amount"), this);
     QAction *copyTxIDAction = new QAction(tr("Copy transaction ID"), this);
     QAction *copyTxHexAction = new QAction(tr("Copy raw transaction"), this);
     QAction *copyTxPlainText = new QAction(tr("Copy full transaction details"), this);
     QAction *editLabelAction = new QAction(tr("Edit label"), this);
+    editLabelAction->setObjectName("editLabelAction");
     QAction *showDetailsAction = new QAction(tr("Show transaction details"), this);
 
     contextMenu = new QMenu(this);
@@ -169,6 +184,7 @@ TransactionView::TransactionView(const PlatformStyle *platformStyle, QWidget *pa
     connect(watchOnlyWidget, SIGNAL(activated(int)), this, SLOT(chooseWatchonly(int)));
     connect(addressWidget, SIGNAL(textChanged(QString)), this, SLOT(changedPrefix(QString)));
     connect(amountWidget, SIGNAL(textChanged(QString)), this, SLOT(changedAmount(QString)));
+    connect(clearFiltersButton, &QPushButton::clicked, this, &TransactionView::clearFilters);
 
     connect(view, SIGNAL(doubleClicked(QModelIndex)), this, SIGNAL(doubleClicked(QModelIndex)));
     connect(view, SIGNAL(customContextMenuRequested(QPoint)), this, SLOT(contextualMenu(QPoint)));
@@ -206,6 +222,11 @@ void TransactionView::setModel(WalletModel *model)
         transactionView->sortByColumn(TransactionTableModel::Date, Qt::DescendingOrder);
         transactionView->verticalHeader()->hide();
 
+        connect(transactionProxyModel, &QAbstractItemModel::rowsInserted, this, &TransactionView::updateTransactionCount);
+        connect(transactionProxyModel, &QAbstractItemModel::rowsRemoved, this, &TransactionView::updateTransactionCount);
+        connect(transactionProxyModel, &QAbstractItemModel::modelReset, this, &TransactionView::updateTransactionCount);
+        connect(transactionProxyModel, &QAbstractItemModel::layoutChanged, this, &TransactionView::updateTransactionCount);
+
         transactionView->setColumnWidth(TransactionTableModel::Status, STATUS_COLUMN_WIDTH);
         transactionView->setColumnWidth(TransactionTableModel::Watchonly, WATCHONLY_COLUMN_WIDTH);
         transactionView->setColumnWidth(TransactionTableModel::Date, DATE_COLUMN_WIDTH);
@@ -238,6 +259,8 @@ void TransactionView::setModel(WalletModel *model)
 
         // Watch-only signal
         connect(model, SIGNAL(notifyWatchonlyChanged(bool)), this, SLOT(updateWatchOnlyColumn(bool)));
+
+        updateTransactionCount();
     }
 }
 
@@ -327,6 +350,44 @@ void TransactionView::changedAmount(const QString &amount)
     }
 }
 
+void TransactionView::clearFilters()
+{
+    watchOnlyWidget->setCurrentIndex(0);
+    dateWidget->setCurrentIndex(0);
+    typeWidget->setCurrentIndex(0);
+    addressWidget->clear();
+    amountWidget->clear();
+    dateRangeWidget->setVisible(false);
+
+    if (!transactionProxyModel)
+        return;
+
+    transactionProxyModel->setWatchOnlyFilter(TransactionFilterProxy::WatchOnlyFilter_All);
+    transactionProxyModel->setTypeFilter(TransactionFilterProxy::ALL_TYPES);
+    transactionProxyModel->setDateRange(TransactionFilterProxy::MIN_DATE, TransactionFilterProxy::MAX_DATE);
+    transactionProxyModel->setAddressPrefix(QString());
+    transactionProxyModel->setMinAmount(0);
+    updateTransactionCount();
+}
+
+void TransactionView::updateTransactionCount()
+{
+    if (!transactionCountLabel)
+        return;
+
+    if (!transactionProxyModel || !model || !model->getTransactionTableModel()) {
+        transactionCountLabel->clear();
+        return;
+    }
+
+    const int visible = transactionProxyModel->rowCount();
+    const int total = model->getTransactionTableModel()->rowCount(QModelIndex());
+    if (visible == total)
+        transactionCountLabel->setText(tr("%1 transaction(s)").arg(total));
+    else
+        transactionCountLabel->setText(tr("Showing %1 of %2 transaction(s)").arg(visible).arg(total));
+}
+
 void TransactionView::exportClicked()
 {
     // CSV is currently the only supported format
@@ -368,10 +429,15 @@ void TransactionView::contextualMenu(const QPoint &point)
     if (selection.empty())
         return;
 
-    // check if transaction can be abandoned, disable context menu action in case it doesn't
     uint256 hash;
     hash.SetHex(selection.at(0).data(TransactionTableModel::TxHashRole).toString().toStdString());
     abandonAction->setEnabled(model->transactionCanBeAbandoned(hash));
+
+    const QString address = selection.at(0).data(TransactionTableModel::AddressRole).toString();
+    const QString label = selection.at(0).data(TransactionTableModel::LabelRole).toString();
+    if (QAction *a = contextMenu->findChild<QAction*>("copyAddressAction")) a->setEnabled(!address.isEmpty());
+    if (QAction *a = contextMenu->findChild<QAction*>("copyLabelAction")) a->setEnabled(!label.isEmpty());
+    if (QAction *a = contextMenu->findChild<QAction*>("editLabelAction")) a->setEnabled(!address.isEmpty());
 
     if(index.isValid())
     {

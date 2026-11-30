@@ -146,6 +146,7 @@ public:
 
     // Staking control
     bool isStakingEnabled() const;
+    bool isStakingAllowed() const;
     void setStakingEnabled(bool enabled);
     uint64_t getStakeWeight() const;
     uint64_t getNetworkStakeWeight() const;
@@ -257,6 +258,9 @@ Q_SIGNALS:
 
     // Encryption status of wallet changed
     void encryptionStatusChanged(int status);
+
+    // Staking was enabled or disabled at runtime
+    void stakingStatusChanged(bool enabled);
 
     // Signal emitted when wallet needs to be unlocked
     // It is valid behaviour for listeners to keep the wallet locked after this signal;

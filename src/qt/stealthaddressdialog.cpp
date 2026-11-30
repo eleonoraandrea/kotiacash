@@ -3,7 +3,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include "qt/stealthaddressdialog.h"
-#include "qt/ui_stealthaddressdialog.h"
+#include "ui_stealthaddressdialog.h"
 #include "qt/walletmodel.h"
 #include "qt/guiutil.h"
 #include "qt/bitcoinunits.h"

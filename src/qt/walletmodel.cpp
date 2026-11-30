@@ -18,6 +18,7 @@ using namespace boost::placeholders;
 #include "main.h"
 #include "sync.h"
 #include "ui_interface.h"
+#include "util.h"
 #include "wallet/wallet.h"
 #include "wallet/walletdb.h" // for BackupWallet
 
@@ -119,11 +120,26 @@ bool WalletModel::isStakingEnabled() const
     return fEnableStaking;
 }
 
+bool WalletModel::isStakingAllowed() const
+{
+    // A node started with -staking=0 has no staking thread, so the runtime
+    // toggle must not pretend that staking can be turned on.
+    return GetBoolArg("-staking", true);
+}
+
 void WalletModel::setStakingEnabled(bool enabled)
 {
     extern bool fEnableStaking;
+    if (enabled && !isStakingAllowed())
+    {
+        LogPrintf("Staking cannot be enabled: started with -staking=0\n");
+        return;
+    }
+    if (fEnableStaking == enabled)
+        return;
     fEnableStaking = enabled;
     LogPrintf("Staking %s\n", enabled ? "enabled" : "disabled");
+    Q_EMIT stakingStatusChanged(enabled);
 }
 
 uint64_t WalletModel::getStakeWeight() const
